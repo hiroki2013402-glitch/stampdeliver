@@ -7,11 +7,11 @@ compatibility_date = "2025-01-01"
 [[d1_databases]]
 binding = "STAMP_DB"
 database_name = "sorachat-stamps"
-database_id = "ここに D1 のIDを入れる"
+database_id = "4ea2b1da-a6fb-48d9-a1ad-915d5cccfc97"
 
 [vars]
 # 画像を読めるアプリの場所（CORS）。ソラチャットのURL（末尾のスラッシュなし）
-ALLOWED_ORIGIN = "https://sorachat.example.com"
+ALLOWED_ORIGIN = "https://sorachat-slim-by-sennin.onrender.com/"
 
 # 秘密の値（コードには書かない）: wrangler secret put MASTER_KEY / INTERNAL_TOKEN
 # MASTER_KEY    : 32バイトの乱数を base64 にしたもの（openssl rand -base64 32）
