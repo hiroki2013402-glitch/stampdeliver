@@ -1,0 +1,18 @@
+# スタンプマーケット（画像の保存・暗号化・配信）。Cloudflare Workers + D1
+# 作成手順は README.md を参照。
+name = "sorachat-stamp-market"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+[[d1_databases]]
+binding = "STAMP_DB"
+database_name = "sorachat-stamps"
+database_id = "ここに D1 のIDを入れる"
+
+[vars]
+# 画像を読めるアプリの場所（CORS）。ソラチャットのURL（末尾のスラッシュなし）
+ALLOWED_ORIGIN = "https://sorachat.example.com"
+
+# 秘密の値（コードには書かない）: wrangler secret put MASTER_KEY / INTERNAL_TOKEN
+# MASTER_KEY    : 32バイトの乱数を base64 にしたもの（openssl rand -base64 32）
+# INTERNAL_TOKEN: ソラチャットのサーバーと共有する合言葉（openssl rand -hex 32）
