@@ -17,6 +17,7 @@ export interface Env {
 const MAX_ITEMS = 20;
 const MAX_IMAGE_BYTES = 300 * 1024; // 1画像 300KB まで（アプリ側で縮めてから送る）
 const MAX_PRICE = 10000;
+const MAX_PREVIEW_BYTES = 80 * 1024; // 見本（暗号化しない小さい画像）は 80KB まで
 const MIMES = new Set(["image/webp", "image/png", "image/jpeg", "image/gif"]);
 const PACK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ITEM_ID = /^[a-z0-9_-]{1,40}$/;
@@ -120,7 +121,7 @@ type CreateBody = {
   sellerId: string;
   sellerName: string;
   description?: string;
-  items: { id: string; name: string; mime: string; data: string }[];
+  items: { id: string; name: string; mime: string; data: string; preview?: string }[];
 };
 
 function readCreateBody(raw: unknown): CreateBody {
@@ -141,6 +142,9 @@ function readCreateBody(raw: unknown): CreateBody {
     if (typeof item.name !== "string" || item.name.trim().length < 1 || item.name.length > 20) throw new HttpError(400, "画像の名前が正しくありません。");
     if (!MIMES.has(item.mime)) throw new HttpError(400, "画像の形式は WebP・PNG・JPEG・GIF のどれかにしてください。");
     if (typeof item.data !== "string" || item.data.length === 0) throw new HttpError(400, "画像のデータがありません。");
+    if (item.preview !== undefined && (typeof item.preview !== "string" || Math.floor((item.preview.length * 3) / 4) > MAX_PREVIEW_BYTES + 4)) {
+      throw new HttpError(400, "見本画像が大きすぎます（80KB まで）。");
+    }
     // base64 の長さから、元の大きさが 300KB を超えないことを先に確かめる
     if (Math.floor((item.data.length * 3) / 4) > MAX_IMAGE_BYTES + 4) throw new HttpError(413, "画像が大きすぎます（1枚 300KB まで）。");
   }
@@ -172,10 +176,12 @@ async function createPack(req: Request, env: Env): Promise<Response> {
     if (plain.byteLength > MAX_IMAGE_BYTES) throw new HttpError(413, "画像が大きすぎます（1枚 300KB まで）。");
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const sealed = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: aad(body.id, item.id) }, packKey, plain);
+    // 見本は暗号化しない（一覧で誰にでも見せる小さい画像）
+    const preview = item.preview ? fromBase64(item.preview).buffer : null;
     statements.push(
       env.STAMP_DB.prepare(
-        "INSERT INTO stamp_items (pack_id, item_id, position, name, mime, iv, data) VALUES (?, ?, ?, ?, ?, ?, ?)"
-      ).bind(body.id, item.id, position, item.name.trim(), item.mime, iv.buffer, sealed)
+        "INSERT INTO stamp_items (pack_id, item_id, position, name, mime, iv, data, preview) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+      ).bind(body.id, item.id, position, item.name.trim(), item.mime, iv.buffer, sealed, preview)
     );
   }
   // 1回の batch は一括で入る（途中で失敗したら全部取り消される）
@@ -274,6 +280,20 @@ export default {
         const [, , , id, , version] = path.split("/");
         if (!PACK_ID.test(id)) throw new HttpError(404, "スタンプが見つかりません。");
         res = await bundle(env, id, Number(version));
+      } else if (req.method === "GET" && /^\/v1\/packs\/[^/]+\/v\/\d+\/preview\/[^/]+$/.test(path)) {
+        // 見本画像（公開・暗号化なし）。版の番号が URL に入るので、CDN に長くキャッシュできる
+        const [, , , id, , version, , itemId] = path.split("/");
+        if (!PACK_ID.test(id)) throw new HttpError(404, "見本が見つかりません。");
+        const row = await env.STAMP_DB.prepare(
+          "SELECT i.preview FROM stamp_items i JOIN stamp_packs p ON p.id = i.pack_id WHERE i.pack_id = ? AND i.item_id = ? AND p.version = ?"
+        )
+          .bind(id, itemId, Number(version))
+          .first<{ preview: unknown }>();
+        if (!row || !row.preview) throw new HttpError(404, "見本が見つかりません。");
+        res = new Response(bytesOf(row.preview), {
+          status: 200,
+          headers: { "content-type": "image/webp", "cache-control": "public, max-age=31536000, immutable" }
+        });
       } else if (req.method === "POST" && path === "/v1/internal/packs") {
         res = await createPack(req, env);
       } else if (req.method === "GET" && path === "/v1/internal/packs") {

@@ -21,7 +21,11 @@ CREATE TABLE IF NOT EXISTS stamp_items (
   mime TEXT NOT NULL,
   iv BLOB NOT NULL,
   data BLOB NOT NULL,
+  preview BLOB,
   PRIMARY KEY (pack_id, item_id)
 );
 
 CREATE INDEX IF NOT EXISTS stamp_packs_created ON stamp_packs(created_at);
+
+-- 見本画像（公開・暗号化なし。小さく縮めた画像）
+-- 既存の D1 には migrations-0003-preview.sql を実行する
